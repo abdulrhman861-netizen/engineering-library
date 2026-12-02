@@ -48,6 +48,96 @@ groupWhatsAppButton.className='batch';
 groupWhatsAppButton.textContent='تجميع صور واتساب المحددة';
 groupWhatsAppButton.onclick=groupWhatsAppImages;
 if(sourceGroup!=='staff')counter.after(groupWhatsAppButton);
+const layoutButton=document.createElement('button');
+layoutButton.type='button';
+layoutButton.className='batch';
+layoutButton.textContent='ترتيب الصور على A4';
+counter.after(layoutButton);
+
+const layoutStyles=document.createElement('style');
+layoutStyles.textContent=`
+  #image-layout{width:min(760px,94vw);max-height:90vh;border:0;border-radius:14px;padding:16px}
+  #image-layout .layout-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  #image-layout .layout-sheet{display:grid;gap:6px;aspect-ratio:210/297;width:min(100%,540px);margin:16px auto;background:white;border:1px solid #ddd;padding:10px;box-sizing:border-box}
+  #image-layout .layout-cell{min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden}
+  #image-layout img{width:100%;height:100%;object-fit:contain;display:block}
+  @media print{
+    @page imageLayout{size:A4 portrait;margin:10mm}
+    body.print-image-layout>*:not(#image-layout){display:none!important}
+    html:has(body.print-image-layout),body.print-image-layout{display:block!important;overflow:visible!important;margin:0!important;padding:0!important;height:auto!important}
+    body.print-image-layout #image-layout{position:static;display:block;width:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:visible}
+    body.print-image-layout #image-layout::backdrop{display:none}
+    body.print-image-layout #image-layout .layout-controls,
+    body.print-image-layout #image-layout .layout-status{display:none!important}
+    body.print-image-layout #image-layout .layout-sheet{page:imageLayout;width:189mm;height:276mm;margin:0;padding:0;border:0;gap:3mm;break-inside:avoid}
+    body.print-image-layout #image-layout .layout-sheet:not(:last-child){break-after:page}
+  }`;
+document.head.append(layoutStyles);
+const layoutDialog=document.createElement('dialog');
+layoutDialog.id='image-layout';
+layoutDialog.setAttribute('aria-label','معاينة ترتيب الصور على A4');
+layoutDialog.innerHTML='<div class="layout-controls"><label>الصور في الورقة <select><option value="2">٢</option><option value="4">٤</option><option value="6">٦</option></select></label><button class="batch green" type="button" disabled>طباعة A4</button><button class="batch" type="button">إغلاق</button></div><p class="layout-status" role="status"></p><div class="layout-sheets"></div>';
+document.body.append(layoutDialog);
+const layoutSize=layoutDialog.querySelector('select');
+const [layoutPrint,layoutClose]=layoutDialog.querySelectorAll('button');
+const layoutStatus=layoutDialog.querySelector('.layout-status');
+const layoutSheets=layoutDialog.querySelector('.layout-sheets');
+let layoutImages=[],layoutRun=0;
+async function renderImageLayout(){
+  const run=++layoutRun,n=Number(layoutSize.value);
+  layoutPrint.disabled=true;
+  layoutStatus.textContent='جاري تحميل الصور…';
+  layoutSheets.replaceChildren();
+  const loaded=[];
+  for(let i=0;i<layoutImages.length;i+=n){
+    const sheet=document.createElement('section');
+    sheet.className='layout-sheet';
+    sheet.style.gridTemplateColumns=n===2?'minmax(0,1fr)':'repeat(2,minmax(0,1fr))';
+    sheet.style.gridTemplateRows='repeat('+ (n===2?2:n/2) +',minmax(0,1fr))';
+    for(const item of layoutImages.slice(i,i+n)){
+      const cell=document.createElement('div');
+      cell.className='layout-cell';
+      const img=document.createElement('img');
+      img.alt='معاينة طلب #'+item.id;
+      img.src=item.url;
+      loaded.push(img.decode());
+      cell.append(img);
+      sheet.append(cell);
+    }
+    layoutSheets.append(sheet);
+  }
+  const results=await Promise.allSettled(loaded);
+  if(run!==layoutRun)return;
+  if(results.some(result=>result.status==='rejected')){
+    layoutStatus.textContent='بعض الصور لم تُفتح في المتصفح. أعد المحاولة أو حوّلها إلى JPG، ثم حدّدها من جديد.';
+    return;
+  }
+  layoutStatus.textContent='عدد الصور: '+layoutImages.length+' — عدد أوراق A4: '+Math.ceil(layoutImages.length/n);
+  layoutPrint.disabled=false;
+}
+layoutButton.onclick=()=>{
+  const ids=chosen();
+  if(!ids.length)return alert('حدّد الصور أولاً.');
+  const files=ids.map(id=>current.find(f=>Number(f.id)===id));
+  if(files.some(f=>!f?.url||f.printType==='ID_CARD'||!/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.originalName||''))){
+    return alert('حدّد صوراً فقط. ملفات PDF وWord وطلبات الهوية تُطبع من خياراتها الخاصة.');
+  }
+  layoutImages=files;
+  layoutDialog.showModal();
+  renderImageLayout();
+};
+layoutSize.onchange=renderImageLayout;
+layoutClose.onclick=()=>layoutDialog.close();
+layoutDialog.addEventListener('close',()=>{
+  ++layoutRun;
+  layoutImages=[];
+  layoutSheets.replaceChildren();
+});
+layoutPrint.onclick=()=>{
+  document.body.classList.add('print-image-layout');
+  try{window.print();}
+  finally{document.body.classList.remove('print-image-layout');}
+};
 const filePreviewDialog=document.createElement('dialog');
 filePreviewDialog.setAttribute('aria-labelledby','file-preview-heading');
 Object.assign(filePreviewDialog.style,{width:'min(1100px,94vw)',maxHeight:'92vh',border:'1px solid #aebdcb',borderRadius:'14px',padding:'16px'});
