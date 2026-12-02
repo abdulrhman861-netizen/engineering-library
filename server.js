@@ -798,6 +798,12 @@ app.post('/api/accounting/entries',auth,accounting,async(req,res)=>{
   const r=await pool.query('insert into financial_entries(entry_date,entry_type,category,description,amount,payment_method,created_by,spent_by,entry_source) values(coalesce($1,current_date),$2,$3,$4,$5,$6,$7,$8,$9) returning *',[req.body.entryDate||null,type,category,String(req.body.description||'').trim(),amount,method,req.user.userId,String(req.body.spentBy||'').trim()||null,'MANUAL']);
   res.json({success:true,entry:r.rows[0]});
 });
+const DAILY_INCOME_DESCRIPTION='جرد الوارد اليومي';
+function displayFinancialDescription(entry){
+  if(entry.entry_source==='DAILY_CLOSING'&&entry.entry_type==='INCOME'&&entry.category==='SALES'
+    &&entry.description==='Ø¬Ø±Ø¯ Ø§Ù„ÙˆØ§Ø±Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ')return DAILY_INCOME_DESCRIPTION;
+  return displayPartnerShareDescription(entry);
+}
 function displayPartnerShareDescription(entry){
   const prefix='ØªØ³Ø¯ÙŠØ¯ Ø­ØµØ© Ø§Ù„Ø´Ø±ÙŠÙƒ: ';
   if(entry.category!=='PARTNER_SHARE'||!entry.description?.startsWith(prefix))return entry.description;
@@ -805,7 +811,7 @@ function displayPartnerShareDescription(entry){
   const settlement=original.replace(/ â€” ØªØ³ÙˆÙŠØ© (\d{4}-\d{2}-\d{2}) Ø¥Ù„Ù‰ (\d{4}-\d{2}-\d{2})(?: â€” )?/,(_match,from,to)=>` — تسوية ${from} إلى ${to}${_match.endsWith(' â€” ')?' — ':''}`);
   return 'تسديد حصة الشريك: '+(settlement===original?original.replace(' â€” ',' — '):settlement);
 }
-app.get('/api/accounting/entries',auth,accounting,async(req,res)=>{const {from,to}=dateRange(req);const r=await pool.query(`select f.*,u.full_name created_by_name from financial_entries f left join users u on u.user_id=f.created_by where entry_date between $1 and $2 and f.deleted_at is null order by entry_date desc,created_at desc limit 1000`,[from,to]);res.json({success:true,entries:r.rows.map(entry=>({...entry,description:displayPartnerShareDescription(entry)})),from,to});});
+app.get('/api/accounting/entries',auth,accounting,async(req,res)=>{const {from,to}=dateRange(req);const r=await pool.query(`select f.*,u.full_name created_by_name from financial_entries f left join users u on u.user_id=f.created_by where entry_date between $1 and $2 and f.deleted_at is null order by entry_date desc,created_at desc limit 1000`,[from,to]);res.json({success:true,entries:r.rows.map(entry=>({...entry,description:displayFinancialDescription(entry)})),from,to});});
 app.patch('/api/accounting/entries/:id',auth,admin,async(req,res)=>{const type=['INCOME','EXPENSE'].includes(req.body.entryType)?req.body.entryType:null,category=['SALES','SALARY','RENT','ELECTRICITY','POS_COMMISSION','SUPPLIES','OTHER'].includes(req.body.category)?req.body.category:null,method=['CASH','GREEN_CARD','BLACK_CARD','BANK'].includes(req.body.paymentMethod)?req.body.paymentMethod:'CASH',amount=Number(req.body.amount),date=/^\d{4}-\d{2}-\d{2}$/.test(req.body.entryDate||'')?req.body.entryDate:null;if(!type||!category||!date||!Number.isFinite(amount)||amount<0)return res.status(400).json({success:false,error:'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ø±ÙƒØ© Ø§Ù„Ù…Ø§Ù„ÙŠØ© ØºÙŠØ± ØµØ­ÙŠØ­Ø©'});const client=await pool.connect();try{await client.query('begin');const old=await client.query('select * from financial_entries where entry_id=$1 and deleted_at is null for update',[req.params.id]);if(!old.rowCount){await client.query('rollback');return res.status(404).json({success:false,error:'Ø§Ù„Ù‚ÙŠØ¯ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ Ù…Ø­Ø°ÙˆÙ'});}const updated=await client.query('update financial_entries set entry_date=$1,entry_type=$2,category=$3,description=$4,amount=$5,payment_method=$6,spent_by=$7,updated_at=now(),updated_by=$8 where entry_id=$9 returning *',[date,type,category,String(req.body.description||'').trim(),amount,method,String(req.body.spentBy||'').trim()||null,req.user.userId,req.params.id]);await client.query("insert into financial_entry_audit(entry_id,action,old_values,new_values,changed_by) values($1,'UPDATE',$2,$3,$4)",[req.params.id,old.rows[0],updated.rows[0],req.user.userId]);await client.query('commit');res.json({success:true,entry:updated.rows[0]});}catch(e){await client.query('rollback');throw e;}finally{client.release();}});
 app.delete('/api/accounting/entries/:id',auth,admin,async(req,res)=>{const client=await pool.connect();try{await client.query('begin');const old=await client.query('select * from financial_entries where entry_id=$1 and deleted_at is null for update',[req.params.id]);if(!old.rowCount){await client.query('rollback');return res.status(404).json({success:false,error:'Ø§Ù„Ù‚ÙŠØ¯ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ Ù…Ø­Ø°ÙˆÙ'});}await client.query('update financial_entries set deleted_at=now(),deleted_by=$1 where entry_id=$2',[req.user.userId,req.params.id]);await client.query("insert into financial_entry_audit(entry_id,action,old_values,changed_by) values($1,'DELETE',$2,$3)",[req.params.id,old.rows[0],req.user.userId]);await client.query('commit');res.json({success:true,message:'ØªÙ… Ø­Ø°Ù Ø§Ù„Ù‚ÙŠØ¯ Ù…Ø¹ Ø­ÙØ¸Ù‡ ÙÙŠ Ø³Ø¬Ù„ Ø§Ù„ØªØ¯Ù‚ÙŠÙ‚'});}catch(e){await client.query('rollback');throw e;}finally{client.release();}});
 app.post('/api/staff/daily-closing',auth,async(req,res)=>{
@@ -819,10 +825,10 @@ app.post('/api/staff/daily-closing',auth,async(req,res)=>{
   try{
     await client.query('begin');
     const entries=[];
-    if(income>0){const r=await client.query("insert into financial_entries(entry_date,entry_type,category,description,amount,payment_method,created_by,entry_source) values($1,'INCOME','SALES',$2,$3,'CASH',$4,'DAILY_CLOSING') returning *",[reportDate,description||'Ø¬Ø±Ø¯ Ø§Ù„ÙˆØ§Ø±Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ',income,req.user.userId]);entries.push(r.rows[0]);}
+    if(income>0){const r=await client.query("insert into financial_entries(entry_date,entry_type,category,description,amount,payment_method,created_by,entry_source) values($1,'INCOME','SALES',$2,$3,'CASH',$4,'DAILY_CLOSING') returning *",[reportDate,description||DAILY_INCOME_DESCRIPTION,income,req.user.userId]);entries.push(r.rows[0]);}
     if(expense>0){const r=await client.query("insert into financial_entries(entry_date,entry_type,category,description,amount,payment_method,created_by,spent_by,entry_source) values($1,'EXPENSE',$2,$3,$4,'CASH',$5,$6,'DAILY_CLOSING') returning *",[reportDate,category,description,expense,req.user.userId,spentBy]);entries.push(r.rows[0]);}
     await client.query('commit');
-    res.json({success:true,entries,message:'ØªÙ… ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¬Ø±Ø¯ Ø§Ù„ÙŠÙˆÙ…ÙŠ Ø¨Ù†Ø¬Ø§Ø­'});
+    res.json({success:true,entries,message:'تم تسجيل الجرد اليومي بنجاح'});
   }catch(e){await client.query('rollback');throw e;}finally{client.release();}
 });
 app.get('/api/accounting/trends',auth,accounting,async(req,res)=>{
