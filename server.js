@@ -568,24 +568,34 @@ app.post('/api/materials/print',async(req,res)=>{
   res.json({success:true,message:'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨ Ø§Ù„Ø·Ø¨Ø§Ø¹Ø© Ø¥Ù„Ù‰ Ù…ÙˆØ¸ÙÙŠ Ø§Ù„Ù…ÙƒØªØ¨Ø©',orderId:order.rows[0].file_id});
 });
 
-app.post('/api/materials/:id/direct-print',auth,async(req,res)=>{
-  const materialId=Number(req.params.id),settings=normalizePrintSettings(req.body),client=await pool.connect();
-  if(!Number.isInteger(materialId)||materialId<1){client.release();return res.status(400).json({success:false,error:'Ø±Ù‚Ù… Ø§Ù„Ù…Ù„Ø²Ù…Ø© ØºÙŠØ± ØµØ­ÙŠØ­'});}
+app.post('/api/materials/batch-direct-print',auth,queueMaterialPrint);
+app.post('/api/materials/:id/direct-print',auth,queueMaterialPrint);
+async function queueMaterialPrint(req,res){
+  const batch=req.params.id===undefined;
+  if(batch&&!['ADMIN','STAFF','ACCOUNTANT'].includes(req.user.role))return res.status(403).json({success:false,error:'الطباعة الجماعية متاحة للكادر فقط.'});
+  const input=batch?req.body.ids:[Number(req.params.id)];
+  if(!Array.isArray(input)||!input.length||input.length>30||input.some(id=>!Number.isInteger(id)||id<1||id>2147483647))return res.status(400).json({success:false,error:'اختر من ملزمة واحدة إلى ٣٠ ملزمة صالحة.'});
+  const ids=[...new Set(input)],settings=normalizePrintSettings(req.body),client=await pool.connect();
   try{
     await client.query('begin');
-    const material=await client.query('select material_id,title,doctor_name,file_path,page_count from study_materials where material_id=$1 for share',[materialId]);
-    if(!material.rowCount){await client.query('rollback');return res.status(404).json({success:false,error:'Ø§Ù„Ù…Ù„Ø²Ù…Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©'});}
+    const material=await client.query('select material_id,title,doctor_name,file_path,page_count from study_materials where material_id=any($1::int[]) order by material_id for share',[ids]);
+    const byId=new Map(material.rows.map(m=>[Number(m.material_id),m]));
+    if(ids.some(id=>!byId.get(id)?.file_path)){await client.query('rollback');return res.status(404).json({success:false,error:'ملزمة محددة أو ملفها غير موجود. لم يتم إرسال أي ملزمة.'});}
     let printerNumber=Number(req.body.printerNumber);
     if(req.body.distribution==='AUTO'||!printerNumber)printerNumber=await leastBusyPrinter(client,settings.colorMode);
     const allowed=ACTIVE_PRINTERS[settings.colorMode]||[];
     if(!allowed.includes(printerNumber)){await client.query('rollback');return res.status(400).json({success:false,error:settings.colorMode==='COLOR'?'Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„Ù…Ù„ÙˆÙ†Ø© Ø§Ø®ØªØ± Ø§Ù„Ø·Ø§Ø¨Ø¹Ø© 8 Ø£Ùˆ 5 Ø£Ùˆ 10':'Ù„Ù„Ø£Ø³ÙˆØ¯ ÙˆØ§Ù„Ø£Ø¨ÙŠØ¶ Ø§Ø®ØªØ± Ø§Ù„Ø·Ø§Ø¨Ø¹Ø© 1 Ø£Ùˆ 2 Ø£Ùˆ 3 Ø£Ùˆ 9'});}
-    const m=material.rows[0];
+    const orderIds=[];
+    for(const materialId of ids){
+    const m=byId.get(materialId);
     const order=await client.query(`insert into student_print_files(original_name,file_path,storage_path,print_type,copies,color_mode,paper_size,duplex_mode,status,direct_print_status,printer_number,queued_by,queued_at,notes,page_count,source_type,source_material_id,doctor_name) values($1,$2,null,'DOCUMENT',$3,$4,$5,$6,'QUEUED','QUEUED',$7,$8,now(),'Ø·Ø¨Ø§Ø¹Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ù…Ù† Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…Ù„Ø§Ø²Ù…',$9,'MATERIAL_STAFF',$10,$11) returning file_id`,[m.title,m.file_path,settings.copies,settings.colorMode,settings.paperSize,settings.duplexMode,printerNumber,req.user.userId,m.page_count,materialId,m.doctor_name||'']);
     await client.query("insert into print_job_events(file_id,action,to_printer,details,performed_by) values($1,'MATERIAL_DIRECT_QUEUED',$2,$3,$4)",[order.rows[0].file_id,printerNumber,JSON.stringify({...settings,materialId,printCover:req.body.printCover!==false,title:m.title,doctorName:m.doctor_name||'',pageCount:m.page_count||null}),req.user.userId]);
+    orderIds.push(order.rows[0].file_id);
+    }
     await client.query('commit');
-    res.json({success:true,orderId:order.rows[0].file_id,printerNumber,message:`ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ù„Ø²Ù…Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ø¥Ù„Ù‰ Ø§Ù„Ø·Ø§Ø¨Ø¹Ø© Ø±Ù‚Ù… ${printerNumber}`});
+    res.json({success:true,orderId:orderIds[0],orderIds,printerNumber,message:batch?`أُضيفت ${orderIds.length} ملزمة إلى طابور الطابعة رقم ${printerNumber}.`:`أُضيفت الملزمة إلى طابور الطابعة رقم ${printerNumber}.`});
   }catch(e){await client.query('rollback');throw e;}finally{client.release();}
-});
+}
 
 // Ø¨ÙˆØ§Ø¨Ø© Ø§Ù„ØªØ¯Ø±ÙŠØ³ÙŠÙŠÙ† V6.4
 app.get('/api/teacher/me',auth,teacherOnly,async(req,res)=>{const r=await pool.query(`select u.user_id,u.full_name,u.username,u.department_code,d.name department_name from users u left join departments d on d.code=u.department_code where u.user_id=$1`,[req.user.userId]);res.json({success:true,teacher:r.rows[0]});});
