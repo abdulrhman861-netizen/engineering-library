@@ -82,6 +82,9 @@ counter.after(layoutButton);
 const layoutStyles=document.createElement('style');
 layoutStyles.textContent=`
   #image-layout{width:min(760px,94vw);max-height:90vh;border:0;border-radius:14px;padding:16px}
+  @media screen{
+    #image-layout[open]{position:fixed;inset:0;margin:auto;z-index:10000;overflow:auto;box-shadow:0 0 0 100vmax #0007}
+  }
   #image-layout .layout-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   #image-layout .layout-sheet{display:grid;gap:6px;aspect-ratio:210/297;width:min(100%,540px);margin:16px auto;background:white;border:1px solid #ddd;padding:10px;box-sizing:border-box}
   #image-layout .layout-cell{min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden}
@@ -148,21 +151,34 @@ layoutButton.onclick=()=>{
     return alert('حدّد صوراً فقط. ملفات PDF وWord وطلبات الهوية تُطبع من خياراتها الخاصة.');
   }
   layoutImages=files;
-  layoutDialog.showModal();
+  if(!layoutDialog.open)layoutDialog.show();
+  layoutClose.focus();
   renderImageLayout();
 };
 layoutSize.onchange=renderImageLayout;
 layoutClose.onclick=()=>layoutDialog.close();
 layoutDialog.addEventListener('close',()=>{
+  document.body.classList.remove('print-image-layout');
   ++layoutRun;
   layoutImages=[];
   layoutSheets.replaceChildren();
 });
+layoutDialog.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();layoutDialog.close();layoutButton.focus();}
+});
+window.addEventListener('afterprint',()=>document.body.classList.remove('print-image-layout'));
 layoutPrint.onclick=()=>{
+  if(!layoutDialog.open||layoutPrint.disabled)return;
   document.body.classList.add('print-image-layout');
   try{window.print();}
-  finally{document.body.classList.remove('print-image-layout');}
+  catch{
+    document.body.classList.remove('print-image-layout');
+    layoutStatus.textContent='تعذر فتح نافذة الطباعة. أعد المحاولة أو استخدم Ctrl+P أثناء فتح المعاينة.';
+  }
 };
+window.addEventListener('beforeprint',()=>{
+  if(layoutDialog.open&&!layoutPrint.disabled)document.body.classList.add('print-image-layout');
+});
 const filePreviewDialog=document.createElement('dialog');
 filePreviewDialog.setAttribute('aria-labelledby','file-preview-heading');
 Object.assign(filePreviewDialog.style,{width:'min(1100px,94vw)',maxHeight:'92vh',border:'1px solid #aebdcb',borderRadius:'14px',padding:'16px'});
