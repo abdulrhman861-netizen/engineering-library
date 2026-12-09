@@ -33,6 +33,8 @@ fs.mkdirSync(localUploads, { recursive: true });
 const MIME_BY_EXTENSION={
   '.pdf':'application/pdf','.doc':'application/msword',
   '.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.ppt':'application/vnd.ms-powerpoint',
+  '.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp',
   '.heic':'image/heic','.heif':'image/heif','.webm':'audio/webm','.m4a':'audio/mp4',
   '.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav'
@@ -57,7 +59,7 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     normalizeUploadName(file);
     const allowedMime = ['application/pdf','image/jpeg','image/png','image/webp','image/heic','image/heif','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','audio/webm','audio/mp4','audio/mpeg','audio/ogg','audio/wav'];
-    const allowedExt = ['.pdf','.jpg','.jpeg','.png','.webp','.heic','.heif','.doc','.docx','.webm','.m4a','.mp3','.ogg','.wav'];
+    const allowedExt = ['.pdf','.jpg','.jpeg','.png','.webp','.heic','.heif','.doc','.docx','.ppt','.pptx','.webm','.m4a','.mp3','.ogg','.wav'];
     file.mimetype=normalizedFileMime(file);
     const ok = allowedMime.includes(file.mimetype) || allowedExt.includes(path.extname(file.originalname||'').toLowerCase());
     cb(ok ? null : new Error('Ù†ÙˆØ¹ Ø§Ù„Ù…Ù„Ù ØºÙŠØ± Ù…Ø¯Ø¹ÙˆÙ…. Ø§Ø³ØªØ®Ø¯Ù… PDF Ø£Ùˆ Word Ø£Ùˆ ØµÙˆØ±Ø© Ø£Ùˆ ØªØ³Ø¬ÙŠÙ„Ø§Ù‹ ØµÙˆØªÙŠØ§Ù‹'), ok);
@@ -217,7 +219,7 @@ async function tgDownloadFile(fileId,originalName,mimeType,fileSize){
   if(buffer.length>20*1024*1024)return {tooLarge:true};
   const ext=path.extname(originalName||meta.file_path||'')||'.jpg';
   const file={originalname:originalName||`telegram-${Date.now()}${ext}`,mimetype:mimeType||response.headers.get('content-type')||'application/octet-stream',buffer};
-  const allowed=['.pdf','.doc','.docx','.jpg','.jpeg','.png','.webp','.heic','.heif'];
+  const allowed=['.pdf','.doc','.docx','.ppt','.pptx','.jpg','.jpeg','.png','.webp','.heic','.heif'];
   if(!allowed.includes(path.extname(file.originalname).toLowerCase()))throw new Error('Ù†ÙˆØ¹ Ø§Ù„Ù…Ù„Ù ØºÙŠØ± Ù…Ø¯Ø¹ÙˆÙ…');
   const stored=await storeFile(file,'telegram-print-orders');
   return {file,stored,pageCount:estimatePageCount(file)||1};
@@ -229,11 +231,11 @@ async function intakeTelegramFile(message,doc,photo){
   const exists=await pool.query('select file_id from student_print_files where telegram_request_key=$1 limit 1',[requestKey]);
   if(exists.rowCount)return;
   const filename=doc?.file_name||(doc?undefined:`telegram-photo-${message.message_id}.jpg`);
-  if(doc&&(!filename||!/\.(pdf|docx?|jpe?g|png|webp|hei[cf])$/i.test(filename))){
-    return tgSend(chatId,'هذا النوع غير مدعوم. أرسل ملف PDF أو Word أو صورة.');
+  if(doc&&(!filename||!/\.(pdf|docx?|pptx?|jpe?g|png|webp|hei[cf])$/i.test(filename))){
+    return tgSend(chatId,'هذا النوع غير مدعوم. أرسل ملف PDF أو Word أو PowerPoint (.ppt أو .pptx) أو صورة.');
   }
   const result=await tgDownloadFile(doc?.file_id||photo.file_id,filename,MIME_BY_EXTENSION[path.extname(filename).toLowerCase()],doc?.file_size??photo?.file_size);
-  if(result.tooLarge)return tgSend(chatId,`الملف أكبر من حد الاستقبال. ارفعه من هنا: ${APP_BASE_URL}/upload.html`);
+  if(result.tooLarge)return tgSend(chatId,`${printUploadHelp(20,true)}`);
   const {file,stored,pageCount}=result;
   const caption=String(message.caption||'').trim().slice(0,500);
   const name=[user.first_name,user.last_name].filter(Boolean).join(' ').trim()||user.username||'طالب تيليجرام';
@@ -347,10 +349,16 @@ async function saveWhatsAppStudent(phone,studentName,profileName=''){
   await pool.query(`update student_print_files set student_name=$1
     where phone=$2 and source_type='WHATSAPP'`,[studentName,phone]);
 }
+function printUploadHelp(limit,allowPortal=false){
+  const portal=allowPortal&&APP_BASE_URL&&MAX_UPLOAD_MB>limit?` إذا كان ضمن حد رفع الموقع، جرّب ${APP_BASE_URL}/upload.html.`:'';
+  return `حجم الملف يتجاوز حد الاستقبال (${limit} ميغابايت).${portal} صغّر الملف أو قسّم العرض إلى أجزاء PDF.`;
+}
 function extensionForMime(mime=''){
   const map={
     'application/pdf':'.pdf','application/msword':'.doc',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.docx',
+    'application/vnd.ms-powerpoint':'.ppt',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation':'.pptx',
     'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp',
     'image/heic':'.heic','image/heif':'.heif'
   };
@@ -361,17 +369,20 @@ async function whatsappDownloadMedia(message){
   if(!['image','document'].includes(kind)||!mediaId)throw new Error('Unsupported WhatsApp message type');
   const meta=await whatsappGraph(mediaId);
   const declaredSize=Number(meta.file_size||0);
-  if(declaredSize>MAX_UPLOAD_MB*1024*1024)throw new Error(`WhatsApp file exceeds ${MAX_UPLOAD_MB}MB`);
+  if(declaredSize>MAX_UPLOAD_MB*1024*1024)throw Object.assign(new Error('WhatsApp file exceeds configured limit'),{reply:printUploadHelp(MAX_UPLOAD_MB)});
   const response=await fetch(meta.url,{headers:{authorization:`Bearer ${WHATSAPP_ACCESS_TOKEN}`}});
   if(!response.ok)throw new Error(`WhatsApp media download failed (${response.status})`);
   const buffer=Buffer.from(await response.arrayBuffer());
-  if(!buffer.length||buffer.length>MAX_UPLOAD_MB*1024*1024)throw new Error(`WhatsApp file is empty or exceeds ${MAX_UPLOAD_MB}MB`);
+  if(buffer.length>MAX_UPLOAD_MB*1024*1024)throw Object.assign(new Error('WhatsApp file exceeds configured limit'),{reply:printUploadHelp(MAX_UPLOAD_MB)});
+  if(!buffer.length)throw new Error('WhatsApp file is empty');
   const mime=String(meta.mime_type||media.mime_type||response.headers.get('content-type')||'application/octet-stream').split(';')[0];
   let originalName=kind==='document'?String(media.filename||'').trim():'';
-  if(!originalName)originalName=`whatsapp-${message.id||Date.now()}${extensionForMime(mime)||'.jpg'}`;
+  const inferredExt=extensionForMime(mime)||extensionForMime(media.mime_type);
+  if(!originalName)originalName=`whatsapp-${message.id||Date.now()}${inferredExt||(kind==='image'?'.jpg':'')}`;
+  else if(!path.extname(originalName)&&inferredExt)originalName+=inferredExt;
   const ext=path.extname(originalName).toLowerCase();
-  const allowed=['.pdf','.doc','.docx','.jpg','.jpeg','.png','.webp','.heic','.heif'];
-  if(!allowed.includes(ext))throw new Error('نوع ملف واتساب غير مدعوم');
+  const allowed=['.pdf','.doc','.docx','.ppt','.pptx','.jpg','.jpeg','.png','.webp','.heic','.heif'];
+  if(!allowed.includes(ext))throw Object.assign(new Error('نوع ملف واتساب غير مدعوم'),{reply:'هذا النوع غير مدعوم. أرسل PDF أو Word أو PowerPoint (.ppt أو .pptx) أو صورة.'});
   return normalizeUploadName({originalname:originalName,mimetype:mime,buffer});
 }
 async function handleWhatsAppMessage(message,contact,phoneNumberId){
@@ -417,7 +428,7 @@ async function handleWhatsAppWebhook(body){
         try{await handleWhatsAppMessage(message,contacts.get(String(message.from))||value.contacts?.[0],phoneNumberId);}
         catch(e){
           console.error('WhatsApp message failed:',message?.id,e.message);
-          try{await whatsappSendText(phoneNumberId,String(message?.from||''),'تعذر استلام الملف حاليًا. يرجى المحاولة مرة أخرى أو استخدام صفحة رفع الملفات في تطبيق المكتبة.');}catch{}
+          try{await whatsappSendText(phoneNumberId,String(message?.from||''),e.reply||'تعذر استلام الملف حاليًا. يرجى المحاولة مرة أخرى أو استخدام صفحة رفع الملفات في تطبيق المكتبة.');}catch{}
         }
       }
     }

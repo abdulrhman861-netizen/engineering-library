@@ -1,6 +1,31 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>طلبات الطباعة</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"><style>
 .file-preview{height:190px;margin:-6px -6px 15px;border-radius:13px;overflow:hidden;background:linear-gradient(135deg,#eef5fb,#dce9f4);border:1px solid #d6e1eb;display:grid;place-items:center}.file-preview img,.file-preview object{width:100%;height:100%;object-fit:contain;background:#fff}.file-preview .placeholder{font-size:3rem;color:#6b7f93;text-align:center}.file-preview .placeholder small{display:block;font-size:.82rem;margin-top:8px}.material-info{background:#edf8f4;border:1px solid #c9eadc;padding:10px 12px;border-radius:10px;color:#176648;margin:10px 0}.batch-badge{display:inline-block;background:#e8f2ff;color:#0759a5;border:1px solid #b9d7f5;border-radius:999px;padding:6px 10px;margin-bottom:10px;font-weight:bold}
 *{box-sizing:border-box}body{font-family:Tahoma,Arial;background:#f4f7fa;margin:0;color:#182234}.wrap{max-width:1250px;margin:auto;padding:24px}.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}.header a{background:#25384d;color:white;text-decoration:none;padding:10px 16px;border-radius:10px}.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;background:#fff;padding:12px;border-radius:12px;margin-bottom:12px;box-shadow:0 3px 12px #0001}.toolbar.sticky{position:sticky;top:0;z-index:5}.search{flex:1;min-width:240px;padding:11px;border:1px solid #aebdcb;border-radius:10px;font-size:16px}.batch{background:#7b3fa1;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-weight:bold;cursor:pointer}.green{background:#128750}.blue{background:#0759a5}.danger{background:#c73b3b}.dark-danger{background:#7d1820}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px}.card{background:white;padding:20px;border-radius:16px;box-shadow:0 6px 20px #0000000c;border-right:5px solid #0759a5}.choice{display:flex;gap:8px;align-items:center;margin-bottom:10px;color:#65318a;font-weight:bold}.name{font-weight:bold;word-break:break-word;margin-bottom:14px}.meta{color:#667085;margin:8px 0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.btn{border:0;border-radius:9px;padding:10px 14px;color:white;cursor:pointer;text-decoration:none;font-weight:bold}.print{background:#149255}.download{background:#5d6d7e}.promote{background:#d98212}.done{background:#0759a5}.delete{background:#c73b3b}.direct{background:#6c35a5}.cancel-direct{background:#8b2432}.printer-select{padding:9px;border:1px solid #b9c4d0;border-radius:9px;background:#fff}.direct-state{padding:8px;border-radius:8px;background:#f1ebf8;color:#553070;font-size:.9rem}.empty{background:white;padding:40px;border-radius:16px;text-align:center;grid-column:1/-1}.counter{font-weight:bold;color:#0759a5}.result-count{color:#59697a;font-weight:bold}@media(max-width:650px){.wrap{padding:10px}.header h1{font-size:1.35rem}.toolbar{align-items:stretch}.toolbar>*{max-width:100%}}
+@media screen {
+  main.wrap {padding:clamp(10px,1.2vw,18px);font-size:15px;line-height:1.5}
+  main.wrap .header {gap:12px;margin-bottom:10px}
+  main.wrap #pageTitle {font-size:clamp(20px,2.2vw,30px)!important;line-height:1.25;margin:4px 0!important}
+  main.wrap .header a {padding:7px 12px;font-size:14px;white-space:nowrap}
+  main.wrap .toolbar {gap:7px;padding:8px 10px;margin-bottom:8px}
+  main.wrap .toolbar :is(button,select,input:not([type=checkbox])),
+  main.wrap #list .actions :is(button,a,select) {padding:6px 9px!important;min-height:34px;font-size:14px!important;line-height:1.4}
+  main.wrap .toolbar .search {min-width:min(100%,200px)}
+  main.wrap .v7-fold-bar {padding:6px 10px;margin-bottom:8px}
+  main.wrap .v7-fold-toggle {padding:5px 9px!important;min-height:34px}
+  main.wrap #list {grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}
+  main.wrap #list .card {min-width:0;padding:12px;border-radius:14px!important}
+  main.wrap #list .choice {margin-bottom:5px}
+  main.wrap #list .file-preview {height:135px;margin:0 0 8px}
+  main.wrap #list .file-preview img {object-fit:contain}
+  main.wrap #list .name {margin-bottom:6px;overflow-wrap:anywhere}
+  main.wrap #list .meta {margin:4px 0}
+  main.wrap #list .actions {gap:6px;margin-top:9px}
+  @media (max-width:650px) {
+    main.wrap .toolbar .search {flex-basis:100%}
+    main.wrap .toolbar :is(button,select,input:not([type=checkbox])),
+    main.wrap #list .actions :is(button,a,select) {min-height:42px}
+  }
+}
 </style></head><body><main class="wrap"><header class="header"><h1 id="pageTitle">طلبات الطلاب للطباعة</h1><a href="staff.html">بوابة الكادر</a></header>
 <div class="toolbar"><input id="search" class="search" type="search" placeholder="ابحث باسم الملف، الطالب، الهاتف، رقم الطلب أو الملاحظات…" oninput="render()"><select id="statusFilter" class="printer-select" onchange="render()"><option value="">كل الحالات</option><option value="MANUAL">غير مرسل</option><option value="QUEUED">بانتظار الخادم</option><option value="CLAIMED">قيد الطباعة</option><option value="COMPLETED">مكتمل</option><option value="FAILED">فشل</option><option value="CANCELLED">ملغى</option></select><span id="resultCount" class="result-count"></span></div>
 <div class="toolbar sticky"><label><input id="selectAll" type="checkbox" onchange="toggleAll(this.checked)"> تحديد الظاهر</label><span id="counter" class="counter">0 محدد</span><button class="batch green" onclick="printSelected()">طباعة الملفات المحددة</button><button class="batch" onclick="printSelectedIds()">تنسيق الهويات المحددة A4</button><button class="batch blue" onclick="completeSelected()">تم إنجاز المحدد</button><button class="batch danger" onclick="deleteSelected()"><i class="fa fa-trash"></i> حذف المحدد</button><button id="deleteAllButton" class="batch dark-danger" onclick="deleteAllFiles()" hidden><i class="fa fa-trash-can"></i> حذف الكل</button></div>

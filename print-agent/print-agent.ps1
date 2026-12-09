@@ -33,6 +33,8 @@ function Material-Extension($Material){
   if($ext){return $ext.ToLowerInvariant()}
   $mime=[string]$Material.mimeType
   if($mime -like '*wordprocessingml*'){return '.docx'}
+  if($mime -like '*presentationml*'){return '.pptx'}
+  if($mime -like '*ms-powerpoint*'){return '.ppt'}
   if($mime -like '*msword*'){return '.doc'}
   if($mime -like '*pdf*'){return '.pdf'}
   if($mime -like 'image/png*'){return '.png'}
@@ -87,19 +89,20 @@ function Download-JobFile([string]$Url,[string]$BaseName) {
   Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $target
   return $target
 }
-function Convert-WordToPdf([string]$WordPath,[long]$Id) {
-  $pdf=Join-Path $work "$Id-word.pdf"
+function Convert-OfficeToPdf([string]$OfficePath,[long]$Id) {
+  $filter=if([IO.Path]::GetExtension($OfficePath).ToLowerInvariant() -in @('.ppt','.pptx')){'pdf:impress_pdf_Export'}else{'pdf:writer_pdf_Export'}
+  $pdf=Join-Path $work "$Id-office.pdf"
   if(Test-Path $pdf){Remove-Item $pdf -Force}
   $soffice=Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.com'
   if(-not(Test-Path $soffice)){$soffice=Join-Path ${env:ProgramFiles(x86)} 'LibreOffice\program\soffice.com'}
-  if(-not(Test-Path $soffice)){throw 'LibreOffice غير مثبت. ثبته مرة واحدة حتى تعمل طباعة ملفات Word تلقائياً'}
+  if(-not(Test-Path $soffice)){throw 'LibreOffice غير مثبت. ثبته مرة واحدة حتى تعمل طباعة ملفات Word وPowerPoint تلقائياً'}
   $profile=Join-Path $work "LibreOfficeProfile-$Id"
   New-Item -ItemType Directory -Path $profile -Force|Out-Null
   $profileUri=([uri]$profile).AbsoluteUri
-  $generated=[IO.Path]::ChangeExtension($WordPath,'.pdf')
+  $generated=[IO.Path]::ChangeExtension($OfficePath,'.pdf')
   if(Test-Path $generated){Remove-Item $generated -Force}
-  & $soffice "-env:UserInstallation=$profileUri" '--headless' '--nologo' '--nodefault' '--nolockcheck' '--convert-to' 'pdf:writer_pdf_Export' '--outdir' $work $WordPath|Out-Null
-  if($LASTEXITCODE -ne 0 -or -not(Test-Path $generated)){throw "فشل LibreOffice في تحويل Word إلى PDF (exit code $LASTEXITCODE)"}
+  & $soffice "-env:UserInstallation=$profileUri" '--headless' '--nologo' '--nodefault' '--nolockcheck' '--convert-to' $filter '--outdir' $work $OfficePath|Out-Null
+  if($LASTEXITCODE -ne 0 -or -not(Test-Path $generated)){throw "فشل LibreOffice في تحويل الملف إلى PDF (exit code $LASTEXITCODE)"}
   Move-Item $generated $pdf -Force
   if((Get-Item $pdf).Length -lt 100){throw 'أنشأ LibreOffice ملف PDF غير صالح'}
   # ملفات PDF الناتجة من LibreOffice تحفظ كائن صفحة واضحاً لكل صفحة.
@@ -181,8 +184,8 @@ function Print-Job($Job) {
   }
   $calculatedPages=0
   $ext=[IO.Path]::GetExtension($toPrint).ToLowerInvariant();$copies=[Math]::Max(1,[int]$Job.copies)
-  if($ext -in @('.doc','.docx')){
-    $converted=Convert-WordToPdf $toPrint ([long]$Job.id)
+  if($ext -in @('.doc','.docx','.ppt','.pptx')){
+    $converted=Convert-OfficeToPdf $toPrint ([long]$Job.id)
     $toPrint=[string]$converted.Path
     $calculatedPages=[int]$converted.PageCount
     if($Job.cover){$Job.cover.pageCount=$calculatedPages}

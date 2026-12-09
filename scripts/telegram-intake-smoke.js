@@ -9,7 +9,7 @@ const end=source.indexOf('async function handleTelegramCallback(',start);
 assert.ok(start>=0&&end>start);
 const records=new Map(), receipts=[], downloads=[];
 const ctx={
-  path,console,MIME_BY_EXTENSION:{'.jpg':'image/jpeg','.pdf':'application/pdf'},
+  path,console,MIME_BY_EXTENSION:{'.jpg':'image/jpeg','.pdf':'application/pdf','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'},
   pool:{async query(sql,args){
     if(sql.startsWith('select'))return {rowCount:Number(records.has(args[0]))};
     assert.match(sql,/'UNPAID'.*'TELEGRAM'/);
@@ -40,5 +40,8 @@ vm.runInNewContext(source.slice(start,end),ctx);
   await ctx.handleTelegramMessage({...message,photo:undefined,message_id:11,document:{file_id:'html',file_name:'page.html'}});
   assert.equal(downloads.length,2);
   assert.match(receipts.at(-1).text,/غير مدعوم/);
+  await ctx.handleTelegramMessage({...message,photo:undefined,message_id:12,document:{file_id:'pptx',file_name:'slides.pptx'}});
+  assert.equal(downloads[2].mime,'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.equal(records.size,3);
   console.log('Telegram intake smoke checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
