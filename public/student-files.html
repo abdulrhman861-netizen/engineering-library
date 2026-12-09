@@ -181,4 +181,6 @@ function openPreview(id){
   filePreviewDialog.showModal();
 }
 api('/api/admin/session').then(async r=>{if(r.ok){const d=await r.json();role=d.role;deleteAllButton.hidden=role!=='ADMIN'}}).catch(()=>{});load();setInterval(()=>{if(!chosen().length&&!search.value)load()},20000);
+</script><script src="/selected-images-zip.js"></script><script>
+initSelectedImagesDownload(counter,chosen,()=>current);
 </script><script src="/staff-chat-alerts.js"></script><script src="/staff-nav.js"></script></body></html>
